@@ -1,0 +1,12 @@
+**
+!server/
+!server/pom.xml
+!server/src/
+!server/src/**
+!mobile/
+!mobile/build/
+!mobile/build/web/
+!mobile/build/web/**
+
+!server/target/
+!server/target/roomsync-1.jar

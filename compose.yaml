@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: roomsync
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_DB: roomsync
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U roomsync"]
+      interval: 5s
+      retries: 12
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8097:8096"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      DB_USER: roomsync
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      DB_URL: jdbc:postgresql://db:5432/roomsync
+      BIND_ADDRESS: 0.0.0.0
+volumes:
+  data:
+

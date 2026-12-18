@@ -1,0 +1,5 @@
+.sdk/
+server/target/
+server/data/
+*.log
+.env
