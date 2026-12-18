@@ -103,11 +103,4 @@ For Android debug, use adb reverse tcp:8096 tcp:8097 to reach the Docker install
 ## Development limits
 
 Server restarts invalidate sign-ins. WebSocket messages signal refreshes with a 45-second polling fallback. The household and receipts use one versioned JSON document with a database lock. Balances use integer paise. Use sample receipts only. Before production add account recovery, invitation expiry, member departures, private file storage, persistent signing keys, authorized socket subscriptions and migrations. Reminders appear in-app only. Android has not been tested.
-
-## Google sign-in
-
-Without a client ID the app keeps email sign-in and registration available. To enable Google, create a Web application OAuth client in Google Cloud, configure the consent screen and add the exact JavaScript origins you use, such as http://localhost:8097 and http://localhost:8096. Open the app on one of those same origins. Add test users if the OAuth app is in testing.
-
-For Docker add GOOGLE_CLIENT_ID=your-web-client-id.apps.googleusercontent.com to the untracked .env alongside the existing DB_PASSWORD. Run docker compose up -d app. For the local Java process set the GOOGLE_CLIENT_ID environment variable before starting ./start.ps1. Never place the client secret in the app. Android also needs an Android OAuth client with the app package com.example.roomsync and the signing certificate SHA-1 in the same Google Cloud project.
-
-The server validates signed ID tokens against Google keys, checks issuer, audience, expiry and verified email, and identifies accounts by Google's subject ID. Existing password accounts remain separate. Use the original password if the email address was already registered. See https://pub.dev/packages/google_sign_in_web and https://developers.google.com/identity/gsi/web/guides/verify-google-id-token.
+web/guides/verify-google-id-token.
