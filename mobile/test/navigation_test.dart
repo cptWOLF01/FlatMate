@@ -4,8 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:roomsync/main.dart';
+import 'package:roomsync/viewport_preview.dart';
 
 void main() {
+  testWidgets('Preview resizes and rotates the current page', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => ViewportPreview(child: child!),
+        home: Builder(
+          builder: (context) {
+            final size = MediaQuery.sizeOf(context);
+            return Text('Page ${size.width} by ${size.height}');
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('iPhone'));
+    await tester.pumpAndSettle();
+    expect(find.text('Page 390.0 by 844.0'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.screen_rotation_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Page 844.0 by 390.0'), findsOneWidget);
+  });
+
   testWidgets('Phone navigation and HouseMart search', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 780);
@@ -67,6 +88,14 @@ void main() {
     await tester.tap(find.text('HouseMart'));
     await tester.pumpAndSettle();
     expect(find.text('Claim all'), findsOneWidget);
+    final edit = find.widgetWithIcon(IconButton, Icons.edit_outlined);
+    final card = find.ancestor(of: edit, matching: find.byType(Stack)).first;
+    expect(tester.getTopRight(edit), tester.getTopRight(card));
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(find.text('Save changes'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     for (final n in [1, 2, 3, 4, 0]) {
       await tester.tap(find.byTooltip('Increase claim'));
       await tester.pumpAndSettle();

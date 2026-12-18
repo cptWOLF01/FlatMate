@@ -20,14 +20,16 @@ class Board {
  @Autowired SimpMessagingTemplate events;
  record Entry(String id,String title,String payer,long amount,Map<String,Long> shares,String date,String method,String kind,String receipt){}
  record Settlement(String id,String from,String to,long amount,boolean confirmed){}
- record Item(String id,String title,String category,String status,String owner,Integer remaining,Map<String,Integer> claims){
+ record Item(String id,String title,String category,String status,String owner,Integer remaining,Map<String,Integer> claims,String room){
   Item {
+   if(room==null)room=category==null?"Other":category;
    if(claims==null)claims=owner.isEmpty()?Map.of():Map.of(owner,remaining==null?1:remaining);
   }
  }
  record Chore(String id,String title,String owner,String due,int days){}
  record Bill(String id,String title,String due,long amount,String kind,int anchor){}
  static class State {
+  public List<String> rooms=new ArrayList<>();
   public Map<String,String> invites=new LinkedHashMap<>();
   public List<Bill> bills=new ArrayList<>();
   public String title,channel=UUID.randomUUID().toString();
@@ -60,6 +62,15 @@ class Board {
   });
   check(shares.values().stream().mapToLong(Long::longValue).sum()==total,"Shares must add up to the total");
   return shares;
+ }
+ static String room(State s,JsonNode b){
+  String name=field(b,b.hasNonNull("room")?"room":"category");
+  if(name.equalsIgnoreCase("Other"))return "Other";
+  check(name.length()<=40&&!name.equalsIgnoreCase("All")&&!name.equalsIgnoreCase("Other"),"Enter a valid room name");
+  for(String existing:s.rooms)if(existing.equalsIgnoreCase(name))return existing;
+  check(s.rooms.size()<100,"Room limit reached");
+  s.rooms.add(name);
+  return name;
  }
  static Integer count(JsonNode b,String status){
   if(status.equals("In stock")||!b.hasNonNull("remaining"))return null;
@@ -113,7 +124,16 @@ class Board {
    case "need" -> {
     String title=field(b,"title");
     check(s.items.stream().noneMatch(i->i.title.equalsIgnoreCase(title)),"Already tracked. Tap the item to update it.");
-    s.items.addFirst(new Item(uid(),title,field(b,"category"),field(b,"status"),"",count(b,field(b,"status")),Map.of()));label="added "+title;
+    String room=room(s,b);
+    s.items.addFirst(new Item(uid(),title,room,field(b,"status"),"",count(b,field(b,"status")),Map.of(),room));label="added "+title;
+   }
+   case "editItem" -> {
+    Item i=s.items.stream().filter(x->x.id.equals(id)).findFirst().orElseThrow();
+    String title=field(b,"title");
+    check(s.items.stream().noneMatch(x->!x.id.equals(id)&&x.title.equalsIgnoreCase(title)),"Item name already used");
+    String room=room(s,b);
+    s.items.set(s.items.indexOf(i),new Item(id,title,room,i.status,i.owner,i.remaining,i.claims,room));
+    label="edited "+title;
    }
    case "stock","claim","release","buy" -> {
     Item i=s.items.stream().filter(x->x.id.equals(id)).findFirst().orElseThrow();
@@ -155,7 +175,7 @@ class Board {
      }
     }
     String owner=claims.isEmpty()?"":claims.keySet().iterator().next();
-    s.items.set(s.items.indexOf(i),new Item(i.id,i.title,i.category,status,owner,left,claims));
+    s.items.set(s.items.indexOf(i),new Item(i.id,i.title,i.category,status,owner,left,claims,i.room));
    }
    case "expense" -> {String title=field(b,"title");expense(s,me,b,title,field(b,"kind"));label="added "+title;}
    case "pay" -> {

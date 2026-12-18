@@ -1,0 +1,10 @@
+server:
+  proxy:
+    - prefix: /auth
+      target: http://127.0.0.1:8097
+    - prefix: /board
+      target: http://127.0.0.1:8097
+    - prefix: /support
+      target: http://127.0.0.1:8097
+    - prefix: /events
+      target: http://127.0.0.1:8097

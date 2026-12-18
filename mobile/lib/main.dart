@@ -3,7 +3,10 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
+
+import 'viewport_preview.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -159,7 +162,14 @@ class RoomSync extends StatelessWidget {
           ),
         ),
       ),
-      builder: (context, child) => DisplayFeatureSubScreen(child: child!),
+      builder: (context, child) {
+        final app = DisplayFeatureSubScreen(child: child!);
+        if (kIsWeb &&
+            (kDebugMode || Uri.base.queryParameters['preview'] == '1')) {
+          return ViewportPreview(child: app);
+        }
+        return app;
+      },
       home: Shell(),
     ),
   );
@@ -1051,18 +1061,33 @@ class _ShellState extends ConsumerState<Shell> {
     ),
     if (n != null) QuantityInput(initial: n, onChanged: update),
   ]);
-  void add(bool task) {
+  List<String> get roomNames => {
+    'Kitchen',
+    'Bathroom',
+    'Bedroom',
+    'Living room',
+    'Study',
+    ...((board['rooms'] as List?) ?? []).cast<String>(),
+    ...list('items').map((i) => (i['room'] ?? i['category']) as String),
+  }.where((r) => r != 'Other' && r != 'All').toList();
+
+  void add(bool task, [Map? existing]) {
     int? qty;
-    String name = '',
+    String customRoom = '';
+    String name = existing?['title'] ?? '',
         owner = me,
         day = date(DateTime.now()),
         days = '7',
-        category = 'Kitchen',
-        status = 'Out';
+        category = existing?['room'] ?? existing?['category'] ?? 'Kitchen',
+        status = existing?['status'] ?? 'Out';
     openPage(
-      task ? 'Schedule a chore' : 'Add to HouseMart',
+      task
+          ? 'Schedule a chore'
+          : existing != null
+          ? 'Edit item'
+          : 'Add to HouseMart',
       (change, ctx) => stack([
-        field(task ? 'Chore' : 'Item and size', (v) => name = v),
+        field(task ? 'Chore' : 'Item and size', (v) => name = v, initial: name),
         if (task) ...[
           choose(owner, ids, (v) => change(() => owner = v), labels: people),
           when(day, (v) => change(() => day = v)),
@@ -1073,28 +1098,42 @@ class _ShellState extends ConsumerState<Shell> {
             initial: '7',
           ),
         ] else ...[
-          choose(category, [
-            'Kitchen',
-            'Bathroom',
-            'Cleaning',
-            'Other',
-          ], (v) => change(() => category = v)),
-          choose(status, [
-            'Out',
-            'Low',
-            'In stock',
-          ], (v) => change(() => status = v)),
-          if (status != 'In stock') quantity(qty, (v) => change(() => qty = v)),
+          choose(
+            category,
+            {...roomNames, category, 'Other'}.toList(),
+            (v) => change(() => category = v),
+          ),
+          if (category == 'Other')
+            field('New room name', (v) => customRoom = v),
+          if (existing == null)
+            choose(status, [
+              'Out',
+              'Low',
+              'In stock',
+            ], (v) => change(() => status = v)),
+          if (existing == null && status != 'In stock')
+            quantity(qty, (v) => change(() => qty = v)),
         ],
         submit(
           ctx,
-          task ? 'Schedule' : 'Add item',
+          task
+              ? 'Schedule'
+              : existing != null
+              ? 'Save changes'
+              : 'Add item',
           () => {
-            'action': task ? 'task' : 'need',
+            'action': task
+                ? 'task'
+                : existing != null
+                ? 'editItem'
+                : 'need',
             'title': name,
-            'id': owner,
+            'id': existing?['id'] ?? owner,
             'days': int.tryParse(days),
             'date': day,
+            'room': category == 'Other' && customRoom.trim().isNotEmpty
+                ? customRoom.trim()
+                : category,
             'category': category,
             'remaining': qty,
             'status': status,
@@ -1166,10 +1205,14 @@ class _ShellState extends ConsumerState<Shell> {
             color: soft,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: Icon(categories[item['category']], size: 70, color: emerald),
+          child: Icon(
+            categories[item['category']] ?? Icons.meeting_room_outlined,
+            size: 70,
+            color: emerald,
+          ),
         ),
         gap,
-        title(item['category'], 19),
+        title(item['room'] ?? item['category'], 19),
         gap,
         if (item['remaining'] != null) ...[
           sub("${item['remaining']} needed · ${available(item)} available"),
@@ -1257,103 +1300,141 @@ class _ShellState extends ConsumerState<Shell> {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () => itemPage(x),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Icon(
-                  categories[x['category']],
-                  color: emerald,
-                  size: 34,
-                ),
-              ),
-              Text(
-                x['title'],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                counted
-                    ? (mine
-                          ? "${reservation(x)} yours · $max free"
-                          : max == x['remaining']
-                          ? "$max needed · ${x['status']}"
-                          : "$max of ${x['remaining']} free")
-                    : free
-                    ? x['status']
-                    : mine
-                    ? 'Claimed by you'
-                    : "By ${person(x['owner'])}",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: muted, fontSize: 12),
-              ),
-              if (picker)
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Decrease claim',
-                      constraints: const BoxConstraints.tightFor(
-                        width: 36,
-                        height: 42,
-                      ),
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.remove, size: 20),
-                      onPressed: () => step(-1),
-                    ),
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: title(n == 0 ? '0 · All' : '$n', 15),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Icon(
+                        categories[x['room'] ?? x['category']] ??
+                            Icons.meeting_room_outlined,
+                        color: emerald,
+                        size: 30,
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Increase claim',
-                      constraints: const BoxConstraints.tightFor(
-                        width: 36,
-                        height: 42,
-                      ),
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.add, size: 20),
-                      onPressed: () => step(1),
-                    ),
-                  ],
-                )
-              else
-                const SizedBox(height: 10),
-              SizedBox(
-                height: 36,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    foregroundColor: emerald,
                   ),
-                  onPressed: mine
-                      ? () => expense(x)
-                      : free && filter == 0
-                      ? claim
-                      : () => itemPage(x),
-                  child: Text(
-                    mine
-                        ? 'Bought'
-                        : !free
-                        ? 'Details'
-                        : filter == 0
-                        ? (picker
-                              ? (n == 0 ? 'Claim all' : 'Claim $n')
-                              : 'Claim')
-                        : 'Edit stock',
+                  Text(
+                    x['title'],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                ),
+                  const SizedBox(height: 3),
+                  Text(
+                    counted
+                        ? (mine
+                              ? "${reservation(x)} yours · $max free"
+                              : max == x['remaining']
+                              ? "$max needed · ${x['status']}"
+                              : "$max of ${x['remaining']} free")
+                        : free
+                        ? x['status']
+                        : mine
+                        ? 'Claimed by you'
+                        : "By ${person(x['owner'])}",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                  if (picker && max > 1)
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Decrease claim',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 36,
+                            height: 42,
+                          ),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.remove, size: 20),
+                          onPressed: () => step(-1),
+                        ),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: title(n == 0 ? '0 · All' : '$n', 15),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Increase claim',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 36,
+                            height: 42,
+                          ),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.add, size: 20),
+                          onPressed: () => step(1),
+                        ),
+                      ],
+                    )
+                  else
+                    const SizedBox(height: 10),
+                  if (picker && max > 1)
+                    TextButton(
+                      onPressed: () => openPage(
+                        'Set claim quantity',
+                        (change, ctx) => stack([
+                          sub('Available: $max'),
+                          QuantityInput(
+                            initial: n == 0 ? max : n,
+                            onChanged: (v) => change(
+                              () => selections[key] = (v ?? 0).clamp(0, max),
+                            ),
+                          ),
+                          button('Set quantity', () {
+                            Navigator.pop(ctx);
+                            setState(() {});
+                          }),
+                        ]),
+                      ),
+                      child: const Text('Set quantity'),
+                    ),
+                  SizedBox(
+                    height: 36,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        foregroundColor: emerald,
+                      ),
+                      onPressed: mine
+                          ? () => expense(x)
+                          : free && filter == 0
+                          ? claim
+                          : () => itemPage(x),
+                      child: Text(
+                        mine
+                            ? 'Bought'
+                            : !free
+                            ? 'Details'
+                            : filter == 0
+                            ? (picker
+                                  ? (n == 0 ? 'Claim all' : 'Claim $n')
+                                  : 'Claim')
+                            : 'Edit stock',
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: IconButton(
+                tooltip: 'Edit item',
+                onPressed: () => add(false, x),
+                icon: const Icon(Icons.edit_outlined, size: 19),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1363,7 +1444,7 @@ class _ShellState extends ConsumerState<Shell> {
     final rows = (filter == 0 ? needed : list('items'))
         .where(
           (x) =>
-              (category == 'All' || category == x['category']) &&
+              (category == 'All' || category == (x['room'] ?? x['category'])) &&
               x['title'].toString().toLowerCase().contains(
                 search.toLowerCase().trim(),
               ),
@@ -1383,14 +1464,14 @@ class _ShellState extends ConsumerState<Shell> {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            for (final c in categories.keys)
+            for (final c in ['All', ...roomNames])
               Padding(
                 padding: const EdgeInsets.only(right: 18),
                 child: InkWell(
                   onTap: () => setState(() => category = c),
                   child: Column(
                     children: [
-                      tileIcon(categories[c]!),
+                      tileIcon(categories[c] ?? Icons.meeting_room_outlined),
                       const SizedBox(height: 6),
                       Text(
                         c,
@@ -1437,10 +1518,8 @@ class _ShellState extends ConsumerState<Shell> {
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
             mainAxisExtent: MediaQuery.textScalerOf(context).scale(15) > 18
-                ? 262
-                : filter == 0 && rows.any((x) => x['remaining'] != null)
-                ? 216
-                : 178,
+                ? 300
+                : 258,
           ),
           itemBuilder: (_, i) => product(rows[i]),
         ),
@@ -2214,16 +2293,80 @@ class _ShellState extends ConsumerState<Shell> {
                           20,
                         ),
                         children: [
-                          sub(
-                            index == 0 ? 'Hi, ${data['name']}' : board['title'],
-                          ),
+                          if (index != 0)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: title(board['title'], 22, emerald),
+                            ),
                           Row(
                             children: [
                               Expanded(
-                                child: title(
-                                  index == 0 ? board['title'] : names[index],
-                                  28,
-                                ),
+                                child: index == 0
+                                    ? Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: PopupMenuButton<String>(
+                                          tooltip: 'Switch house',
+                                          onSelected: (code) {
+                                            if (code == 'add') {
+                                              household(true);
+                                            } else if (code == 'join') {
+                                              household(false);
+                                            } else if (code != data['code']) {
+                                              request({
+                                                'action': 'switch',
+                                                'code': code,
+                                              });
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                            for (final house
+                                                in (data['houses'] ??
+                                                    [
+                                                      {
+                                                        'code': data['code'],
+                                                        'title': board['title'],
+                                                      },
+                                                    ]))
+                                              PopupMenuItem<String>(
+                                                value: house['code'],
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        house['title'],
+                                                      ),
+                                                    ),
+                                                    if (house['code'] ==
+                                                        data['code'])
+                                                      const Icon(Icons.check),
+                                                  ],
+                                                ),
+                                              ),
+                                            const PopupMenuDivider(),
+                                            const PopupMenuItem(
+                                              value: 'add',
+                                              child: Text('Add house'),
+                                            ),
+                                            const PopupMenuItem(
+                                              value: 'join',
+                                              child: Text('Join with code'),
+                                            ),
+                                          ],
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Flexible(
+                                                child: title(
+                                                  board['title'],
+                                                  28,
+                                                ),
+                                              ),
+                                              const Icon(Icons.expand_more),
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    : title(names[index], 28),
                               ),
                               if (index == 1)
                                 IconButton.filled(

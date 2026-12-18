@@ -1,4 +1,58 @@
-# RoomSync
+# FlatMate
+
+## Preview different screen sizes
+
+With Docker running, open [Device preview](http://127.0.0.1:8097/index.html?preview=1) in Chrome or Edge. Select a phone, foldable, tablet or desktop and use the rotation icon to check landscape. Browser restores the available window size. These presets simulate layout dimensions only.
+
+For live Flutter development on Windows, build the Docker app once as described below. Run one command from the project root. The launcher uses the local SDK in `.sdk\flutter` if present, or Flutter on PATH.
+
+```cmd
+.\flatmate.cmd chrome
+.\flatmate.cmd edge
+.\flatmate.cmd devices
+.\flatmate.cmd emulator-5554
+```
+
+Replace `emulator-5554` with the Android ID from the devices command. Install Android SDK platform tools and authorize USB debugging for a physical phone. The launcher forwards device port 8096 to Docker port 8097 using ADB. Web debug runs show the preview toolbar automatically and proxy API calls to Docker via `mobile/web_dev_config.yaml`.
+
+## Run locally
+
+If `mobile/build/web/index.html` and `server/target/roomsync-1.jar` already exist, you can start the app without rebuilding. Run `docker compose up -d` from the repository root and open [port 8097](http://127.0.0.1:8097/index.html), or run `./start.ps1` and open [port 8096](http://127.0.0.1:8096/index.html). For a fresh checkout or after code changes, build first using the commands below.
+
+Install Flutter stable, Java 21 and Maven. Run these PowerShell commands from the repository root to build the web app and backend.
+
+```powershell
+Push-Location mobile
+flutter pub get
+flutter build web --no-web-resources-cdn
+Pop-Location
+
+mvn -f server/pom.xml package
+```
+
+### Run with Docker and PostgreSQL
+
+Start Docker Desktop. From the repository root, create a local database password if you haven't configured one, then start the containers.
+
+```powershell
+if (!(Test-Path .env)) {
+    Set-Content -Path .env -Value "DB_PASSWORD=$([guid]::NewGuid().ToString('N'))"
+}
+docker compose up --build -d
+docker compose ps
+```
+
+Open [FlatMate on port 8097](http://127.0.0.1:8097/index.html). Keep the same `.env` when reusing the PostgreSQL volume.
+
+### Run with local H2
+
+After building the web app and backend above, start the server from the repository root.
+
+```powershell
+./start.ps1
+```
+
+Open [FlatMate on port 8096](http://127.0.0.1:8096/index.html). Press Ctrl+C in the server terminal to stop it.
 
 ## Open the app
 
@@ -20,7 +74,7 @@
 - In HouseMart, add an item or change its status from Inventory. Low and Out show up in Shopping. Claim before shopping. Use the X to release your claim. Bought opens the expense form and saves stock and balances together.
 - Expenses supports equal, exact and percentage splits. Enter the full amount paid by you. Exclude people by unchecking them or leaving their exact amount blank. Tap a saved expense for shares and receipt. Only the payer and the people with shares can retrieve receipt images.
 - Under Expenses → Bills choose Schedule a bill, set its first due date and expected cost. The Home reminder appears seven days before the due date. Paid opens the split form. Adjust the amount and confirm after paying. This advances the due date one month, respecting shorter months. The creator can stop reminders using the menu next to Paid.
-- Expenses → Balances → roommate shows the calculation. Report an external payment after sending it. The recipient confirms in Balances. Tap an unconfirmed repayment to cancel it. RoomSync never sends money.
+- Expenses → Balances → roommate shows the calculation. Report an external payment after sending it. The recipient confirms in Balances. Tap an unconfirmed repayment to cancel it. FlatMate records payments made outside the app.
 - Chores rotate in joining order from the scheduled due date. Select the first person and the number of days between turns.
 
 ## Profile and household settings
@@ -40,16 +94,7 @@ The Dockerfile copies the built Flutter web bundle and Spring Boot JAR into a Ja
     docker compose start
     docker compose logs --tail 40 app
 
-For a clean checkout, install Flutter stable, Maven and Java 21. Set DB_PASSWORD in an untracked .env before the first Compose run. Stop any local Java process using the target JAR before rebuilding it on Windows.
-
-    cd mobile
-    flutter pub get
-    flutter test
-    flutter build web --no-web-resources-cdn
-    cd ../server
-    mvn package
-    cd ..
-    docker compose up --build -d
+To rebuild after code changes, repeat the build and Docker commands under **Run locally**. On Windows, stop the standalone Java server before rebuilding if it has the target JAR open.
 
 Run ./smoke.ps1 -base http://127.0.0.1:8097 against development data only. It creates isolated test accounts and a household. Omit -base for H2.
 
